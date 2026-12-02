@@ -1,5 +1,6 @@
 export type AvatarType = 'mascot' | 'vrm' | 'spine';
 export type EmotionTag = 'neutral' | 'happy' | 'sad' | 'angry' | 'surprised' | 'relaxed';
+export type GestureTag = 'wave' | 'nod' | 'shake' | 'think' | 'cheer' | 'shy' | 'shrug' | 'bow' | 'tilt';
 export type TtsProvider = 'gemini' | 'openai' | 'browser' | 'off';
 export type VoiceFxPreset = 'none' | 'anime' | 'radio' | 'echo';
 export type StageBgPreset = 'midnight' | 'obsidian' | 'sunset' | 'emerald';
@@ -27,6 +28,13 @@ export interface CatalogModel {
   sizeHint?: string;
 }
 
+export interface LocalVoiceOption {
+  index: number;
+  name: string;
+  lang: string;
+  voiceURI: string;
+}
+
 export interface AppSettings {
   llm: {
     baseUrl: string;
@@ -39,6 +47,8 @@ export interface AppSettings {
   tts: {
     provider: TtsProvider;
     muted: boolean;
+    silentLipSync: boolean;
+    localVoiceURI: string;
     geminiApiKey: string;
     geminiBaseUrl: string;
     geminiModel: string;

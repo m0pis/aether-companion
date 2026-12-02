@@ -1,15 +1,21 @@
 import { CapacitorHttp } from '@capacitor/core';
-import type { AppSettings, ChatMessage, EmotionTag } from '../types';
+import type { AppSettings, ChatMessage, EmotionTag, GestureTag } from '../types';
 
-const EMOTION_INSTRUCTION =
-  'В самом начале ответа (и при смене настроения) можешь поставить один тег эмоции из списка: [happy], [sad], [angry], [surprised], [relaxed], [neutral]. Не объясняй эти теги.';
+const ACTION_INSTRUCTION =
+  'Ты управляешь своим 3D-аватаром в реальном времени! Вставляй в текст теги эмоций и жестов по смыслу, чтобы живо реагировать:\n' +
+  'Эмоции: [happy], [sad], [angry], [surprised], [relaxed], [neutral]\n' +
+  'Жесты: [wave] (помахать), [nod] (кивнуть), [shake] (покачать головой), [think] (задуматься), [cheer] (порадоваться), [shy] (смутиться), [shrug] (пожать плечами), [bow] (поклониться), [tilt] (наклонить голову).\n' +
+  'Пример: "[happy][wave] Привет! [tilt] Чем сегодня займёмся?" Используй 1–3 тега на ответ и никогда не объясняй их.';
 
-const EMOTION_RE = /\[(happy|sad|angry|surprised|relaxed|neutral)\]/gi;
+const EMOTIONS = new Set<EmotionTag>(['happy', 'sad', 'angry', 'surprised', 'relaxed', 'neutral']);
+const GESTURES = new Set<GestureTag>(['wave', 'nod', 'shake', 'think', 'cheer', 'shy', 'shrug', 'bow', 'tilt']);
+const ANY_TAG_RE = /\[([a-z]+)\]/gi;
 
 export interface StreamCallbacks {
   onDelta: (cleanDelta: string, fullCleanText: string) => void;
   onSentence: (sentence: string) => void;
   onEmotion: (emotion: EmotionTag) => void;
+  onGesture: (gesture: GestureTag) => void;
 }
 
 export async function fetchAvailableModels(settings: AppSettings): Promise<string[]> {
@@ -47,7 +53,7 @@ export async function sendChatCompletion(
   if (!base) throw new Error('Укажи Base URL провайдера в настройках');
 
   const systemContent = settings.persona.enableEmotions
-    ? `${settings.persona.systemPrompt}\n\n${EMOTION_INSTRUCTION}`
+    ? `${settings.persona.systemPrompt}\n\n${ACTION_INSTRUCTION}`
     : settings.persona.systemPrompt;
 
   const messages: ChatMessage[] = [
@@ -71,21 +77,12 @@ export async function sendChatCompletion(
     headers.Authorization = `Bearer ${settings.llm.apiKey.trim()}`;
   }
 
-  let rawBuffer = '';
+  let pendingTagBuf = '';
   let cleanFull = '';
   let sentenceBuf = '';
 
-  const processRawChunk = (delta: string) => {
-    rawBuffer += delta;
-    let match: RegExpExecArray | null;
-    EMOTION_RE.lastIndex = 0;
-    while ((match = EMOTION_RE.exec(delta)) !== null) {
-      callbacks.onEmotion(match[1].toLowerCase() as EmotionTag);
-    }
-
-    const cleaned = delta.replace(EMOTION_RE, '');
+  const emitClean = (cleaned: string) => {
     if (!cleaned) return;
-
     cleanFull += cleaned;
     sentenceBuf += cleaned;
     callbacks.onDelta(cleaned, cleanFull.trimStart());
@@ -97,13 +94,50 @@ export async function sendChatCompletion(
     }
   };
 
+  const extractTags = (text: string): string => {
+    return text.replace(ANY_TAG_RE, (full, word: string) => {
+      const tag = word.toLowerCase();
+      if (EMOTIONS.has(tag as EmotionTag)) {
+        callbacks.onEmotion(tag as EmotionTag);
+        return '';
+      }
+      if (GESTURES.has(tag as GestureTag)) {
+        callbacks.onGesture(tag as GestureTag);
+        return '';
+      }
+      return full;
+    });
+  };
+
+  const processRawChunk = (delta: string) => {
+    pendingTagBuf += delta;
+
+    // Hold back an incomplete trailing "[..." tag up to 16 chars so tags never flicker on screen
+    const lastOpen = pendingTagBuf.lastIndexOf('[');
+    const lastClose = pendingTagBuf.lastIndexOf(']');
+    let ready = pendingTagBuf;
+    if (lastOpen > lastClose && pendingTagBuf.length - lastOpen <= 16) {
+      ready = pendingTagBuf.slice(0, lastOpen);
+      pendingTagBuf = pendingTagBuf.slice(lastOpen);
+    } else {
+      pendingTagBuf = '';
+    }
+
+    if (ready) {
+      emitClean(extractTags(ready));
+    }
+  };
+
   const flushRemaining = () => {
-    const finalClean = rawBuffer.replace(EMOTION_RE, '').trim();
+    if (pendingTagBuf) {
+      emitClean(extractTags(pendingTagBuf));
+      pendingTagBuf = '';
+    }
     if (sentenceBuf.trim()) {
       callbacks.onSentence(sentenceBuf.trim());
       sentenceBuf = '';
     }
-    return finalClean;
+    return cleanFull.trim();
   };
 
   if (settings.llm.useNativeHttp) {

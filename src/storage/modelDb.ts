@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import type { CatalogModel, StoredModel } from '../types';
 
 const DB_NAME = 'aether_models_db';
@@ -60,6 +61,36 @@ export async function deleteStoredModel(id: string): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+/**
+ * Inspects an uploaded file (or .zip archive) so that Sketchfab .zip containing .vrm/.glb
+ * is automatically unpacked and imported as 3D instead of failing as Spine 2D.
+ */
+export async function prepareImportedModel(file: File): Promise<{ name: string; type: 'vrm' | 'spine'; blob: Blob }> {
+  const lower = file.name.toLowerCase();
+  const baseName = file.name.replace(/\.(vrm|glb|gltf|zip)$/i, '');
+
+  if (lower.endsWith('.zip')) {
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const entries = Object.values(zip.files).filter((f) => !f.dir);
+      const hasSpineAtlas = entries.some((f) => /\.atlas(\.txt)?$/i.test(f.name));
+      const vrmOrGlb = entries.find((f) => /\.(vrm|glb)$/i.test(f.name));
+
+      if (!hasSpineAtlas && vrmOrGlb) {
+        const extractedBlob = await vrmOrGlb.async('blob');
+        const extractedName =
+          vrmOrGlb.name.split('/').pop()?.replace(/\.(vrm|glb)$/i, '') || baseName;
+        return { name: extractedName, type: 'vrm', blob: extractedBlob };
+      }
+    } catch {
+      // fall through as spine zip
+    }
+    return { name: baseName, type: 'spine', blob: file };
+  }
+
+  return { name: baseName, type: 'vrm', blob: file };
 }
 
 export async function fetchCatalog(url: string): Promise<CatalogModel[]> {

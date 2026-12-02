@@ -1,4 +1,4 @@
-import type { EmotionTag, StoredModel } from '../types';
+import type { EmotionTag, GestureTag, StoredModel } from '../types';
 import { AudioEngine } from '../services/audioEngine';
 import type { AvatarRenderer } from './types';
 import { MascotRenderer } from './mascotRenderer';
@@ -58,6 +58,10 @@ export class StageManager {
 
   public setEmotion(emotion: EmotionTag): void {
     this.active?.setEmotion(emotion);
+  }
+
+  public playGesture(gesture: GestureTag): void {
+    this.active?.playGesture(gesture);
   }
 
   public playSpineAnimation(name: string): void {

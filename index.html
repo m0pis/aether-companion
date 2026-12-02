@@ -123,9 +123,9 @@
           <div class="card-section">
             <label class="upload-zone" for="file-model-input">
               <strong>+ Импорт с устройства</strong>
-              <span>Поддерживаются .vrm, .glb (3D) и .zip (Spine 2D: .json/.skel + .atlas + .png)</span>
+              <span>Поддерживаются .vrm, .glb (3D) и .zip (Spine 2D или архив с .vrm/.glb внутри)</span>
             </label>
-            <input id="file-model-input" type="file" accept=".vrm,.glb,.gltf,.zip" hidden />
+            <input id="file-model-input" type="file" hidden />
           </div>
 
           <div class="card-section">
@@ -217,15 +217,48 @@
             <label class="field">
               <span>Провайдер озвучки</span>
               <select id="set-tts-provider">
+                <option value="browser">Локальный TTS телефона (офлайн, русский)</option>
+                <option value="off">Без звука (живой липсинк по тексту)</option>
                 <option value="gemini">Google Gemini TTS (API Key)</option>
                 <option value="openai">OpenAI-compatible (/audio/speech)</option>
-                <option value="browser">Системный TTS (офлайн)</option>
-                <option value="off">Выключено (только текст)</option>
               </select>
             </label>
 
+            <label class="toggle-row">
+              <span>Анимация рта и жесты без звука (по тексту)</span>
+              <input id="set-silent-lipsync" type="checkbox" />
+            </label>
+
+            <!-- Local Offline Android TTS Options -->
+            <div id="tts-local-box" class="sub-box">
+              <div class="section-title-row">
+                <span>Локальные голоса на телефоне</span>
+                <button id="btn-refresh-local-voices" type="button" class="btn-ghost">Обновить</button>
+              </div>
+              <label class="field">
+                <span>Выбор голоса (русские сверху)</span>
+                <select id="set-local-voice">
+                  <option value="">По умолчанию (русский)</option>
+                </select>
+              </label>
+              <button id="btn-install-local-tts" type="button" class="btn-primary full">
+                Скачать русские голоса (Android TTS)
+              </button>
+              <a
+                class="btn-secondary full link-btn"
+                href="https://github.com/k2-fsa/sherpa-onnx/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Нейросетевые офлайн-голоса (SherpaTTS APK)
+              </a>
+              <p class="hint">
+                Кнопка «Скачать русские голоса» открывает загрузчик офлайн-пакетов Android. Для более живой нейросетевой русской озвучки без интернета поставь бесплатный <strong>SherpaTTS</strong> (модели Piper/VITS: Ирина, Дмитрий) и выбери его движком синтеза речи в настройках телефона — голоса сразу появятся в списке выше.
+              </p>
+            </div>
+
             <!-- Gemini TTS Options -->
-            <div id="tts-gemini-box" class="sub-box">
+            <div id="tts-gemini-box" class="sub-box hidden">
               <label class="field">
                 <span>Google API Key</span>
                 <input id="set-gemini-key" type="password" placeholder="AIza..." />
@@ -284,7 +317,7 @@
             </div>
 
             <div class="sub-box">
-              <div class="section-title">Эффекты голоса (Web Audio FX)</div>
+              <div class="section-title">Параметры и эффекты голоса</div>
               <label class="field">
                 <span>Скорость речи: <strong id="val-speed">1.0x</strong></span>
                 <input id="set-voice-speed" type="range" min="0.65" max="1.5" step="0.05" />
@@ -294,7 +327,7 @@
                 <input id="set-voice-pitch" type="range" min="-6" max="6" step="0.5" />
               </label>
               <label class="field">
-                <span>Фильтр голоса</span>
+                <span>Фильтр голоса (для Gemini / OpenAI TTS)</span>
                 <select id="set-voice-fx">
                   <option value="none">Без фильтра (чистый)</option>
                   <option value="anime">Bright / Аниме-яркость</option>
@@ -326,9 +359,22 @@
               <textarea id="set-persona-prompt" rows="6"></textarea>
             </label>
             <label class="toggle-row">
-              <span>Авто-эмоции аватара ([happy], [angry]...)</span>
+              <span>Живые эмоции и жесты от ИИ ([happy], [wave], [nod]...)</span>
               <input id="set-persona-emotions" type="checkbox" />
             </label>
+            <div class="sub-box">
+              <div class="section-title">Тест процедурных жестов 3D</div>
+              <div class="gesture-grid">
+                <button type="button" class="btn-secondary" data-test-gesture="wave">👋 Помахать</button>
+                <button type="button" class="btn-secondary" data-test-gesture="nod">👍 Кивнуть</button>
+                <button type="button" class="btn-secondary" data-test-gesture="shake">🙅 Нет</button>
+                <button type="button" class="btn-secondary" data-test-gesture="think">🤔 Думать</button>
+                <button type="button" class="btn-secondary" data-test-gesture="cheer">🎉 Ура</button>
+                <button type="button" class="btn-secondary" data-test-gesture="shy">😳 Смущ.</button>
+                <button type="button" class="btn-secondary" data-test-gesture="shrug">🤷 Пожать</button>
+                <button type="button" class="btn-secondary" data-test-gesture="bow">🙇 Поклон</button>
+              </div>
+            </div>
             <label class="field">
               <span>Фон сцены</span>
               <select id="set-stage-bg">

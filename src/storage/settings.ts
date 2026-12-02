@@ -12,7 +12,7 @@ export const PERSONA_PRESETS: Record<string, { name: string; prompt: string }> =
   anime: {
     name: 'Мира',
     prompt:
-      'Ты — энергичный и заботливый аниме-компаньон на экране смартфона. Говори по-русски живо, выразительно и кратко (1–3 предложения), как будто общаешься голосом вживую.',
+      'Ты — энергичный и заботливый аниме-компаньон на экране смартфона. Говори по-русски живо, выразительно и кратко (1–3 предложения), как будто общаешься вживую.',
   },
   tactical: {
     name: 'Вектор',
@@ -31,8 +31,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     useNativeHttp: false,
   },
   tts: {
-    provider: 'gemini',
+    provider: 'browser',
     muted: false,
+    silentLipSync: true,
+    localVoiceURI: '',
     geminiApiKey: '',
     geminiBaseUrl: 'https://generativelanguage.googleapis.com',
     geminiModel: 'gemini-2.5-flash-preview-tts',

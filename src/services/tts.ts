@@ -1,5 +1,6 @@
-import { CapacitorHttp } from '@capacitor/core';
-import type { AppSettings } from '../types';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import type { AppSettings, LocalVoiceOption } from '../types';
 import { AudioEngine } from './audioEngine';
 
 function base64ToUint8Array(b64: string): Uint8Array {
@@ -13,11 +14,71 @@ function base64ToUint8Array(b64: string): Uint8Array {
 
 function cleanTextForSpeech(text: string): string {
   return text
-    .replace(/\[(?:happy|sad|angry|surprised|relaxed|neutral)\]/gi, '')
+    .replace(/\[(?:happy|sad|angry|surprised|relaxed|neutral|wave|nod|shake|think|cheer|shy|shrug|bow|tilt)\]/gi, '')
     .replace(/```[\s\S]*?```/g, 'код')
     .replace(/[*_`#~>]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export async function getLocalVoices(): Promise<LocalVoiceOption[]> {
+  let rawVoices: Array<{ name: string; lang: string; voiceURI?: string }> = [];
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await TextToSpeech.getSupportedVoices();
+      rawVoices = res.voices ?? [];
+    } catch {
+      rawVoices = [];
+    }
+  } else if ('speechSynthesis' in window) {
+    rawVoices = window.speechSynthesis.getVoices();
+    if (rawVoices.length === 0) {
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 600);
+        window.speechSynthesis.onvoiceschanged = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+      });
+      rawVoices = window.speechSynthesis.getVoices();
+    }
+  }
+
+  const mapped: LocalVoiceOption[] = rawVoices.map((v, idx) => ({
+    index: idx,
+    name: v.name || v.voiceURI || `Voice #${idx + 1}`,
+    lang: v.lang || '',
+    voiceURI: v.voiceURI || v.name || String(idx),
+  }));
+
+  // Sort Russian voices first, then English, then the rest
+  mapped.sort((a, b) => {
+    const score = (lang: string) => {
+      const l = lang.toLowerCase();
+      if (l.startsWith('ru')) return 0;
+      if (l.startsWith('en')) return 1;
+      return 2;
+    };
+    const diff = score(a.lang) - score(b.lang);
+    return diff !== 0 ? diff : a.name.localeCompare(b.name);
+  });
+
+  return mapped;
+}
+
+export async function openLocalTtsInstaller(): Promise<string> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      if (typeof (TextToSpeech as any).openInstall === 'function') {
+        await (TextToSpeech as any).openInstall();
+        return 'Открыт системный установщик голосов Android TTS';
+      }
+    } catch (err) {
+      throw new Error(`Не удалось открыть установщик: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return 'Загрузка системных пакетов TTS доступна в Android APK';
 }
 
 export class SpeechQueue {
@@ -28,6 +89,7 @@ export class SpeechQueue {
   private getSettings: () => AppSettings;
   private onSpeakingChange?: (speaking: boolean) => void;
   private onError?: (msg: string) => void;
+  private cachedVoices: LocalVoiceOption[] = [];
 
   constructor(
     audio: AudioEngine,
@@ -57,6 +119,9 @@ export class SpeechQueue {
     this.cancelled = true;
     this.queue = [];
     this.audio.stop();
+    if (Capacitor.isNativePlatform()) {
+      void TextToSpeech.stop().catch(() => {});
+    }
     this.onSpeakingChange?.(false);
   }
 
@@ -75,7 +140,7 @@ export class SpeechQueue {
         } else if (settings.tts.provider === 'openai') {
           await this.speakOpenAI(sentence, settings);
         } else if (settings.tts.provider === 'browser') {
-          await this.speakBrowser(sentence, settings);
+          await this.speakLocal(sentence, settings);
         }
       } catch (err) {
         if (!this.cancelled) {
@@ -87,6 +152,84 @@ export class SpeechQueue {
 
     this.processing = false;
     this.onSpeakingChange?.(false);
+  }
+
+  private async speakLocal(text: string, settings: AppSettings): Promise<void> {
+    const isRu = /[а-яё]/i.test(text);
+    const lang = isRu ? 'ru-RU' : 'en-US';
+    const rate = Math.max(0.5, Math.min(2.0, settings.tts.speed));
+    const pitch = Math.max(0.5, Math.min(2.0, 1 + settings.tts.pitchSemitones * 0.08));
+
+    if (Capacitor.isNativePlatform()) {
+      if (this.cachedVoices.length === 0) {
+        this.cachedVoices = await getLocalVoices();
+      }
+      let voiceIndex: number | undefined;
+      if (settings.tts.localVoiceURI) {
+        const exact = this.cachedVoices.find(
+          (v) => v.voiceURI === settings.tts.localVoiceURI || v.name === settings.tts.localVoiceURI
+        );
+        if (exact) voiceIndex = exact.index;
+      } else if (isRu) {
+        const ruVoice = this.cachedVoices.find((v) => v.lang.toLowerCase().startsWith('ru'));
+        if (ruVoice) voiceIndex = ruVoice.index;
+      }
+
+      this.audio.clearTextLipSync();
+      this.audio.feedTextLipSync(text);
+      this.audio.setSyntheticSpeaking(true);
+      try {
+        await TextToSpeech.speak({
+          text,
+          lang,
+          rate,
+          pitch,
+          volume: 1.0,
+          ...(voiceIndex !== undefined ? { voice: voiceIndex } : {}),
+        });
+      } finally {
+        this.audio.setSyntheticSpeaking(false);
+      }
+      return;
+    }
+
+    // Web browser fallback
+    await new Promise<void>((resolve) => {
+      if (!('speechSynthesis' in window)) {
+        resolve();
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang;
+      utter.rate = rate;
+      utter.pitch = pitch;
+
+      const voices = window.speechSynthesis.getVoices();
+      if (settings.tts.localVoiceURI) {
+        const found = voices.find(
+          (v) => v.voiceURI === settings.tts.localVoiceURI || v.name === settings.tts.localVoiceURI
+        );
+        if (found) utter.voice = found;
+      } else if (isRu) {
+        const ru = voices.find((v) => v.lang.toLowerCase().startsWith('ru'));
+        if (ru) utter.voice = ru;
+      }
+
+      utter.onstart = () => {
+        this.audio.clearTextLipSync();
+        this.audio.feedTextLipSync(text);
+        this.audio.setSyntheticSpeaking(true);
+      };
+      utter.onend = () => {
+        this.audio.setSyntheticSpeaking(false);
+        resolve();
+      };
+      utter.onerror = () => {
+        this.audio.setSyntheticSpeaking(false);
+        resolve();
+      };
+      window.speechSynthesis.speak(utter);
+    });
   }
 
   private async speakGemini(text: string, settings: AppSettings): Promise<void> {
@@ -200,30 +343,6 @@ export class SpeechQueue {
       speed: settings.tts.speed,
       pitchSemitones: settings.tts.pitchSemitones,
       fx: settings.tts.fx,
-    });
-  }
-
-  private speakBrowser(text: string, settings: AppSettings): Promise<void> {
-    return new Promise((resolve) => {
-      if (!('speechSynthesis' in window)) {
-        resolve();
-        return;
-      }
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = /[а-яё]/i.test(text) ? 'ru-RU' : 'en-US';
-      utter.rate = Math.max(0.5, Math.min(2, settings.tts.speed));
-      utter.pitch = Math.max(0.5, Math.min(2, 1 + settings.tts.pitchSemitones * 0.08));
-
-      utter.onstart = () => this.audio.setSyntheticSpeaking(true);
-      utter.onend = () => {
-        this.audio.setSyntheticSpeaking(false);
-        resolve();
-      };
-      utter.onerror = () => {
-        this.audio.setSyntheticSpeaking(false);
-        resolve();
-      };
-      window.speechSynthesis.speak(utter);
     });
   }
 }

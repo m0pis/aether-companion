@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import * as spine from '@esotericsoftware/spine-webgl';
-import type { EmotionTag, LipSyncMetrics } from '../types';
+import type { EmotionTag, GestureTag, LipSyncMetrics } from '../types';
 import type { AvatarRenderer } from './types';
 
 function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
@@ -106,9 +106,13 @@ export class SpineRenderer implements AvatarRenderer {
     const zip = await JSZip.loadAsync(zipBlob);
     const files = Object.values(zip.files).filter((f) => !f.dir);
 
-    const atlasFile = files.find((f) => f.name.toLowerCase().endsWith('.atlas') || f.name.toLowerCase().endsWith('.atlas.txt'));
+    const atlasFile = files.find(
+      (f) => f.name.toLowerCase().endsWith('.atlas') || f.name.toLowerCase().endsWith('.atlas.txt')
+    );
     const jsonFile = files.find((f) => f.name.toLowerCase().endsWith('.json'));
-    const skelFile = files.find((f) => f.name.toLowerCase().endsWith('.skel') || f.name.toLowerCase().endsWith('.skel.bytes'));
+    const skelFile = files.find(
+      (f) => f.name.toLowerCase().endsWith('.skel') || f.name.toLowerCase().endsWith('.skel.bytes')
+    );
 
     if (!atlasFile) {
       throw new Error('В архиве не найден файл .atlas');
@@ -145,10 +149,6 @@ export class SpineRenderer implements AvatarRenderer {
     if (jsonFile) {
       const jsonText = await jsonFile.async('text');
       const jsonObj = JSON.parse(jsonText);
-      const version = String(jsonObj?.skeleton?.spine || '');
-      if (version && !version.startsWith('4.2')) {
-        console.warn(`Spine JSON version detected: ${version}. Attempting load on 4.2 runtime.`);
-      }
       const skeletonJson = new spine.SkeletonJson(atlasLoader);
       skeletonData = skeletonJson.readSkeletonData(jsonObj);
     } else {
@@ -208,8 +208,8 @@ export class SpineRenderer implements AvatarRenderer {
     const patterns: Record<EmotionTag, RegExp> = {
       happy: /happy|smile|joy|laugh|cheer/i,
       sad: /sad|cry|depress|down/i,
-      angry: /angry|mad|rage|annoy/i,
-      surprised: /surprise|shock|wow|amaze/i,
+      angry: /angry|mad|rage|annoy|roar/i,
+      surprised: /surprise|shock|wow|amaze|jump/i,
       relaxed: /relax|calm|sleep|shy/i,
       neutral: /idle|normal|default|wait/i,
     };
@@ -217,6 +217,18 @@ export class SpineRenderer implements AvatarRenderer {
     const match = this.animations.find((a) => patterns[emotion].test(a));
     if (match) {
       this.state.setAnimation(0, match, true);
+    }
+  }
+
+  public playGesture(gesture: GestureTag): void {
+    if (!this.state || this.animations.length === 0) return;
+    const match = this.animations.find((a) => new RegExp(gesture, 'i').test(a));
+    if (match) {
+      const idle = this.animations.find((n) => /idle|wait|stand|normal/i.test(n)) || this.animations[0];
+      this.state.setAnimation(0, match, false);
+      if (idle && idle !== match) {
+        this.state.addAnimation(0, idle, true, 0);
+      }
     }
   }
 

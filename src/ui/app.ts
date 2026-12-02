@@ -1,4 +1,11 @@
-import type { AppSettings, ChatMessage, StageBgPreset, TtsProvider, VoiceFxPreset } from '../types';
+import type {
+  AppSettings,
+  ChatMessage,
+  GestureTag,
+  StageBgPreset,
+  TtsProvider,
+  VoiceFxPreset,
+} from '../types';
 import {
   exportSettingsCode,
   importSettingsCode,
@@ -14,10 +21,11 @@ import {
   fetchCatalog,
   getStoredModel,
   listStoredModels,
+  prepareImportedModel,
   saveStoredModel,
 } from '../storage/modelDb';
 import { AudioEngine } from '../services/audioEngine';
-import { SpeechQueue } from '../services/tts';
+import { getLocalVoices, openLocalTtsInstaller, SpeechQueue } from '../services/tts';
 import { fetchAvailableModels, sendChatCompletion } from '../services/llm';
 import { VoiceInput } from '../services/stt';
 import { StageManager } from '../renderers/stageManager';
@@ -60,6 +68,7 @@ export class AetherApp {
     this.renderHistory();
     void this.initAvatar();
     void this.refreshModelsSheet();
+    void this.populateLocalVoicesList();
   }
 
   private async initAvatar(): Promise<void> {
@@ -116,6 +125,21 @@ export class AetherApp {
     });
   }
 
+  private async populateLocalVoicesList(): Promise<void> {
+    const select = $<HTMLSelectElement>('set-local-voice');
+    const voices = await getLocalVoices();
+    const saved = this.settings.tts.localVoiceURI;
+    select.innerHTML = '<option value="">По умолчанию (авто русский)</option>';
+    for (const v of voices) {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI;
+      const prefix = v.lang.toLowerCase().startsWith('ru') ? '🇷🇺 ' : '';
+      opt.textContent = `${prefix}${v.name} (${v.lang || 'auto'})`;
+      select.appendChild(opt);
+    }
+    select.value = saved;
+  }
+
   private bindEvents(): void {
     $('btn-models').onclick = () => {
       void this.refreshModelsSheet();
@@ -123,6 +147,7 @@ export class AetherApp {
     };
     $('btn-settings').onclick = () => {
       this.populateSettingsForm();
+      void this.populateLocalVoicesList();
       this.openSheet('sheet-settings');
     };
     $('btn-history').onclick = () => {
@@ -135,7 +160,7 @@ export class AetherApp {
       if (this.settings.tts.muted) this.speech.stop();
       saveSettings(this.settings);
       this.updateMuteIcon();
-      this.toast(this.settings.tts.muted ? 'Звук выключен' : 'Звук включён');
+      this.toast(this.settings.tts.muted ? 'Звук выключен (липсинк по тексту активен)' : 'Звук включён');
     };
 
     $('btn-hide-subtitle').onclick = () => {
@@ -162,6 +187,16 @@ export class AetherApp {
         document.querySelectorAll('.tab-panel').forEach((p) => {
           p.classList.toggle('active', (p as HTMLElement).dataset.panel === tab);
         });
+      };
+    });
+
+    // Test procedural gesture buttons
+    document.querySelectorAll('[data-test-gesture]').forEach((btn) => {
+      (btn as HTMLElement).onclick = () => {
+        const g = (btn as HTMLElement).dataset.testGesture as GestureTag;
+        this.closeAllSheets();
+        this.stage.playGesture(g);
+        this.audio.feedTextLipSync('Привет! Смотри, как я теперь умею двигаться!');
       };
     });
 
@@ -222,6 +257,20 @@ export class AetherApp {
     };
     $<HTMLSelectElement>('set-tts-provider').onchange = () => this.updateTtsProviderBoxes();
 
+    $('btn-refresh-local-voices').onclick = async () => {
+      await this.populateLocalVoicesList();
+      this.toast('Список голосов обновлён');
+    };
+
+    $('btn-install-local-tts').onclick = async () => {
+      try {
+        const msg = await openLocalTtsInstaller();
+        this.toast(msg);
+      } catch (err) {
+        this.toast(err instanceof Error ? err.message : String(err));
+      }
+    };
+
     $<HTMLSelectElement>('set-persona-preset').onchange = (e) => {
       const key = (e.target as HTMLSelectElement).value;
       if (key && PERSONA_PRESETS[key]) {
@@ -253,7 +302,14 @@ export class AetherApp {
       saveSettings(this.settings);
       this.audio.ensureContext();
       this.speech.stop();
-      this.speech.enqueue('Привет! Связь установлена, голос и липсинк работают отлично.');
+      this.closeAllSheets();
+      this.stage.playGesture('wave');
+      const phrase = 'Привет! Связь установлена, голос, жесты и липсинк работают отлично.';
+      if (this.settings.tts.provider === 'off' || this.settings.tts.muted) {
+        this.audio.feedTextLipSync(phrase);
+      } else {
+        this.speech.enqueue(phrase);
+      }
     };
 
     $('btn-save-settings').onclick = () => {
@@ -293,24 +349,28 @@ export class AetherApp {
     $<HTMLInputElement>('file-model-input').onchange = async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file) return;
-      const lower = file.name.toLowerCase();
-      const type: 'vrm' | 'spine' = lower.endsWith('.zip') ? 'spine' : 'vrm';
-      const id = `local_${Date.now()}`;
-      const record = {
-        id,
-        name: file.name.replace(/\.(vrm|glb|gltf|zip)$/i, ''),
-        type,
-        size: file.size,
-        addedAt: Date.now(),
-        blob: file,
-      };
-      await saveStoredModel(record);
-      this.settings.ui.activeModelId = id;
-      saveSettings(this.settings);
-      await this.initAvatar();
-      await this.refreshModelsSheet();
-      this.closeAllSheets();
-      this.toast(`Модель "${record.name}" загружена`);
+      this.toast('Обработка файла...');
+      try {
+        const prepared = await prepareImportedModel(file);
+        const id = `local_${Date.now()}`;
+        const record = {
+          id,
+          name: prepared.name,
+          type: prepared.type,
+          size: prepared.blob.size,
+          addedAt: Date.now(),
+          blob: prepared.blob,
+        };
+        await saveStoredModel(record);
+        this.settings.ui.activeModelId = id;
+        saveSettings(this.settings);
+        await this.initAvatar();
+        await this.refreshModelsSheet();
+        this.closeAllSheets();
+        this.toast(`Модель "${record.name}" загружена`);
+      } catch (err) {
+        this.toast(`Ошибка импорта: ${err instanceof Error ? err.message : String(err)}`);
+      }
       (e.target as HTMLInputElement).value = '';
     };
 
@@ -490,20 +550,30 @@ export class AetherApp {
     subtitleCard.classList.remove('hidden');
     subtitleText.textContent = '...';
 
+    const isAudioDisabled = this.settings.tts.provider === 'off' || this.settings.tts.muted;
+    let receivedGesture = false;
+
     try {
       const fullReply = await sendChatCompletion(
         this.settings,
         this.history,
         {
-          onDelta: (_delta, fullClean) => {
+          onDelta: (cleanDelta, fullClean) => {
             subtitleText.textContent = fullClean;
             subtitleCard.scrollTop = subtitleCard.scrollHeight;
+            if (isAudioDisabled && this.settings.tts.silentLipSync) {
+              this.audio.feedTextLipSync(cleanDelta);
+            }
           },
           onSentence: (sentence) => {
             this.speech.enqueue(sentence);
           },
           onEmotion: (emotion) => {
             this.stage.setEmotion(emotion);
+          },
+          onGesture: (gesture) => {
+            receivedGesture = true;
+            this.stage.playGesture(gesture);
           },
         },
         this.abortController.signal
@@ -514,6 +584,10 @@ export class AetherApp {
         this.history.push({ role: 'assistant', content: fullReply });
         saveHistory(this.history);
         this.renderHistory();
+        // If LLM didn't emit a gesture tag, add a subtle natural reaction on reply
+        if (!receivedGesture && this.settings.persona.enableEmotions) {
+          this.stage.playGesture(/[?!]/.test(fullReply) ? 'tilt' : 'nod');
+        }
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
@@ -559,6 +633,8 @@ export class AetherApp {
     $<HTMLInputElement>('set-llm-native-http').checked = s.llm.useNativeHttp;
 
     $<HTMLSelectElement>('set-tts-provider').value = s.tts.provider;
+    $<HTMLInputElement>('set-silent-lipsync').checked = s.tts.silentLipSync;
+    $<HTMLSelectElement>('set-local-voice').value = s.tts.localVoiceURI;
     $<HTMLInputElement>('set-gemini-key').value = s.tts.geminiApiKey;
     $<HTMLInputElement>('set-gemini-url').value = s.tts.geminiBaseUrl;
     $<HTMLInputElement>('set-gemini-model').value = s.tts.geminiModel;
@@ -594,6 +670,8 @@ export class AetherApp {
     s.llm.useNativeHttp = $<HTMLInputElement>('set-llm-native-http').checked;
 
     s.tts.provider = $<HTMLSelectElement>('set-tts-provider').value as TtsProvider;
+    s.tts.silentLipSync = $<HTMLInputElement>('set-silent-lipsync').checked;
+    s.tts.localVoiceURI = $<HTMLSelectElement>('set-local-voice').value;
     s.tts.geminiApiKey = $<HTMLInputElement>('set-gemini-key').value.trim();
     s.tts.geminiBaseUrl = $<HTMLInputElement>('set-gemini-url').value.trim() || 'https://generativelanguage.googleapis.com';
     s.tts.geminiModel = $<HTMLInputElement>('set-gemini-model').value.trim();
@@ -617,6 +695,7 @@ export class AetherApp {
 
   private updateTtsProviderBoxes(): void {
     const provider = $<HTMLSelectElement>('set-tts-provider').value;
+    $('tts-local-box').classList.toggle('hidden', provider !== 'browser');
     $('tts-gemini-box').classList.toggle('hidden', provider !== 'gemini');
     $('tts-openai-box').classList.toggle('hidden', provider !== 'openai');
   }

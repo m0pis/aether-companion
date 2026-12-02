@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { EmotionTag, LipSyncMetrics } from '../types';
+import type { EmotionTag, GestureTag, LipSyncMetrics } from '../types';
 import type { AvatarRenderer } from './types';
 
 export class MascotRenderer implements AvatarRenderer {
@@ -21,6 +21,9 @@ export class MascotRenderer implements AvatarRenderer {
   private targetPointer = new THREE.Vector2(0, 0);
   private smoothPointer = new THREE.Vector2(0, 0);
   private emotion: EmotionTag = 'neutral';
+  private activeGesture: GestureTag | null = null;
+  private gestureTime = 0;
+  private gestureDur = 1.6;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -52,16 +55,8 @@ export class MascotRenderer implements AvatarRenderer {
     this.root.add(this.headGroup);
     this.scene.add(this.root);
 
-    const shellMat = new THREE.MeshStandardMaterial({
-      color: 0xeff3ff,
-      roughness: 0.25,
-      metalness: 0.15,
-    });
-    const visorMat = new THREE.MeshStandardMaterial({
-      color: 0x0c1020,
-      roughness: 0.12,
-      metalness: 0.6,
-    });
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xeff3ff, roughness: 0.25, metalness: 0.15 });
+    const visorMat = new THREE.MeshStandardMaterial({ color: 0x0c1020, roughness: 0.12, metalness: 0.6 });
     this.accentMat = new THREE.MeshStandardMaterial({
       color: 0x6c8cff,
       emissive: 0x6c8cff,
@@ -140,6 +135,12 @@ export class MascotRenderer implements AvatarRenderer {
     this.accentMat.emissive.setHex(hex);
   }
 
+  public playGesture(gesture: GestureTag): void {
+    this.activeGesture = gesture;
+    this.gestureTime = 0;
+    this.gestureDur = 1.6;
+  }
+
   public setPointer(normX: number, normY: number): void {
     this.targetPointer.set(normX, normY);
   }
@@ -148,12 +149,38 @@ export class MascotRenderer implements AvatarRenderer {
     this.elapsed += dt;
     this.smoothPointer.lerp(this.targetPointer, Math.min(1, dt * 6));
 
-    this.root.position.y = Math.sin(this.elapsed * 1.8) * 0.08 + 0.1;
+    let gx = 0;
+    let gy = 0;
+    let gz = 0;
+    let bounce = 0;
+
+    if (this.activeGesture) {
+      this.gestureTime += dt;
+      const p = this.gestureTime / this.gestureDur;
+      if (p >= 1) {
+        this.activeGesture = null;
+      } else {
+        const env = Math.sin(p * Math.PI);
+        if (this.activeGesture === 'nod' || this.activeGesture === 'bow') {
+          gx = Math.sin(p * Math.PI * 4) * 0.25 * env;
+        } else if (this.activeGesture === 'shake') {
+          gy = Math.sin(p * Math.PI * 4) * 0.38 * env;
+        } else if (this.activeGesture === 'cheer' || this.activeGesture === 'wave') {
+          bounce = Math.abs(Math.sin(p * Math.PI * 3)) * 0.2 * env;
+          gz = Math.sin(p * Math.PI * 4) * 0.14 * env;
+        } else if (this.activeGesture === 'tilt' || this.activeGesture === 'think') {
+          gz = 0.24 * env;
+        }
+      }
+    }
+
+    this.root.position.y = Math.sin(this.elapsed * 1.8) * 0.08 + 0.1 + bounce + lip.volume * 0.04;
     this.halo.rotation.z = this.elapsed * 0.7;
     this.halo.position.y = 0.95 + Math.cos(this.elapsed * 2.2) * 0.04;
 
-    this.headGroup.rotation.y = this.smoothPointer.x * 0.35 + Math.sin(this.elapsed * 0.7) * 0.05;
-    this.headGroup.rotation.x = -this.smoothPointer.y * 0.22 + Math.cos(this.elapsed * 0.9) * 0.03;
+    this.headGroup.rotation.y = this.smoothPointer.x * 0.35 + Math.sin(this.elapsed * 0.7) * 0.05 + gy;
+    this.headGroup.rotation.x = -this.smoothPointer.y * 0.22 + Math.cos(this.elapsed * 0.9) * 0.03 + gx;
+    this.headGroup.rotation.z = gz;
 
     this.blinkTimer -= dt;
     let eyeScaleY = 1;

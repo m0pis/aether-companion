@@ -25,6 +25,14 @@ for (const perm of permissions) {
   }
 }
 
+// Required on Android 11+ (API 30+) to discover system TTS engines (Google, SherpaTTS, RHVoice)
+if (!xml.includes('android.intent.action.TTS_SERVICE')) {
+  xml = xml.replace(
+    '</manifest>',
+    `    <queries>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n</manifest>`
+  );
+}
+
 if (!xml.includes('android:usesCleartextTraffic')) {
   xml = xml.replace(
     '<application',

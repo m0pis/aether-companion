@@ -520,6 +520,12 @@ body[data-bg='emerald'] {
   align-items: center;
 }
 
+.gesture-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
 /* Buttons */
 .btn-primary,
 .btn-secondary,
@@ -531,6 +537,12 @@ body[data-bg='emerald'] {
   padding: 10px 14px;
   border: none;
   white-space: nowrap;
+}
+
+.link-btn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
 }
 
 .btn-primary {
@@ -651,7 +663,7 @@ body[data-bg='emerald'] {
 
 .hint {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.5;
   color: var(--muted);
 }
