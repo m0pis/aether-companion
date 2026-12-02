@@ -9,8 +9,8 @@ export interface PlayOptions {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
-  private freqData: Uint8Array | null = null;
-  private timeData: Uint8Array | null = null;
+  private freqData: Parameters<AnalyserNode['getByteFrequencyData']>[0] | null = null;
+  private timeData: Parameters<AnalyserNode['getByteTimeDomainData']>[0] | null = null;
   private activeSource: AudioBufferSourceNode | null = null;
   private syntheticSpeaking = false;
   private syntheticPhase = 0;

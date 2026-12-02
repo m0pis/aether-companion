@@ -262,8 +262,9 @@ export class SpineRenderer implements AvatarRenderer {
       this.mouthBone.scaleY = this.mouthBaseScaleY * (1 + lip.volume * 0.45);
     }
 
-    if (!this.talkAnimName && !this.mouthBone && this.skeleton.rootBone) {
-      this.skeleton.rootBone.scaleY = 1 + lip.volume * 0.025;
+    const rootBone = this.skeleton.bones[0];
+    if (!this.talkAnimName && !this.mouthBone && rootBone) {
+      rootBone.scaleY = 1 + lip.volume * 0.025;
     }
 
     if (typeof (this.skeleton as any).update === 'function') {

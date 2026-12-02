@@ -12,7 +12,7 @@
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0",
-    "@esotericsoftware/spine-webgl": "^4.2.0",
+    "@esotericsoftware/spine-webgl": "~4.2.0",
     "@pixiv/three-vrm": "^3.2.0",
     "jszip": "^3.10.1",
     "three": "^0.169.0"
