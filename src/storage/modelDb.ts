@@ -102,7 +102,7 @@ export async function downloadModelToDb(
     onProgress?.(loaded, total);
   }
 
-  const blob = new Blob(chunks);
+  const blob = new Blob(chunks as unknown as BlobPart[]);
   const id = `model_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const record: StoredModel = {
     id,
