@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "vrm-seed-san",
+      "name": "Seed-san (VRM 1.0 3D)",
+      "type": "vrm",
+      "description": "Официальный 3D-аватар VRM Consortium с полной мимикой и физикой.",
+      "url": "https://cdn.jsdelivr.net/gh/vrm-c/vrm-specification@master/samples/Seed-san/vrm/Seed-san.vrm",
+      "sizeHint": "~14 MB"
+    },
+    {
+      "id": "vrm-pixiv-sample",
+      "name": "Pixiv Twist Sample (VRM 1.0 3D)",
+      "type": "vrm",
+      "description": "Лёгкая тестовая 3D VRM-модель от Pixiv.",
+      "url": "https://cdn.jsdelivr.net/gh/pixiv/three-vrm@dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm",
+      "sizeHint": "~4 MB"
+    }
+  ]
+}
